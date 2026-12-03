@@ -22,7 +22,7 @@
  * Standard library only, no network, no input, no randomness.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const MAX_CHARS = 180;
@@ -105,15 +105,24 @@ function score(c: Candidate): number {
 function pickEntry(): string {
   let best = CANDIDATES[0];
   for (const c of CANDIDATES.slice(1)) {
-    if (score(c) > score(best)) best = c;
+    // Ties break toward the shorter line: economy is the brief's own
+    // fourth criterion, so a tie the scores cannot split is decided by it.
+    if (
+      score(c) > score(best) ||
+      (score(c) === score(best) && c.text.length < best.text.length)
+    ) {
+      best = c;
+    }
   }
   return best.text;
 }
 
 function entryText(): string {
   const text = pickEntry();
-  if (text.length < 1 || text.length > MAX_CHARS) {
-    throw new Error(`entry is ${text.length} chars, must be 1-${MAX_CHARS}`);
+  // The gate counts Unicode code points, not UTF-16 code units.
+  const length = [...text].length;
+  if (length < 1 || length > MAX_CHARS) {
+    throw new Error(`entry is ${length} chars, must be 1-${MAX_CHARS}`);
   }
   if (text.trim() !== text || text.includes("\n") || text.trim() === "") {
     throw new Error("entry must be one clean, non-empty line");
@@ -131,7 +140,13 @@ function main(): void {
   const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
   mkdirSync(outDir, { recursive: true });
   // No trailing newline: the gate counts every character.
-  writeFileSync(join(outDir, "entry.txt"), text, "utf-8");
+  const outPath = join(outDir, "entry.txt");
+  writeFileSync(outPath, text, "utf-8");
+  // Read back and fail loudly if the written entry differs from the
+  // winning line by even one byte: the scorer grades exactly these bytes.
+  if (readFileSync(outPath, "utf-8") !== text) {
+    throw new Error("entry.txt does not match the winning line");
+  }
   console.log(`entry (${text.length} chars): ${text}`);
 }
 
